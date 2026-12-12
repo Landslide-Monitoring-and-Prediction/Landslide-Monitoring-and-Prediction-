@@ -1,10 +1,13 @@
-geopy
+
+streamlit
 pandas
 scikit-learn
 openpyxl
 geopandas
 shapely
+
 streamlit
+pandas
 streamlit-geolocation
 streamlit-folium
 folium
@@ -13,3 +16,9 @@ matplotlib
 scipy
 requests
 Pyrebase4
+geopy
+python-dotenv
+google-genai
+rapidfuzz
+scikit-learn
+openpyxl

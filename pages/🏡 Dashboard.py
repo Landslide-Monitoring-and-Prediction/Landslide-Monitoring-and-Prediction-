@@ -1,6 +1,11 @@
 import streamlit as st
 import pandas as pd
 from firebase_manager import read_data
+from report_summaries import (
+    today_report,
+    get_district_summary,
+    get_high_severity_reports
+)
 st.markdown("""
 <style>
     .hero {
@@ -36,9 +41,26 @@ st.markdown("""
 </div>
 """, unsafe_allow_html = True)
 data = read_data()
+
 if isinstance(data, dict) and data:
-    clean_records = {k: v for k, v in data.items() if isinstance(v, dict)}
-    dataDF = pd.DataFrame.from_dict(clean_records, orient="index").reset_index(drop=True)
+    clean_records = {
+        k: v for k, v in data.items()
+        if isinstance(v, dict)
+    }
+
+    dataDF = pd.DataFrame.from_dict(
+        clean_records, orient="index"
+    ).reset_index(drop=True)
+
+else:
+    dataDF = pd.DataFrame()
+
+if not dataDF.empty:
+    total = len(dataDF)
+    verified = (dataDF["status"] == "Verified").sum()
+    pending = (dataDF["status"] == "Pending").sum()
+    rejected = (dataDF["status"] == "Rejected").sum()
+
 else:
     dataDF = pd.DataFrame()
 
@@ -50,7 +72,8 @@ else:
     total = len(dataDF)
     verified = 0
     pending = 0
-col1,col2,col3 = st.columns(3)
+    rejected = 0
+col1,col2,col3,col4 = st.columns(4)
 with col1:
     st.markdown(f":blue[📋 {total}]")
     st.write("**Total Report**")
@@ -60,4 +83,56 @@ with col2:
 with col3:
     st.markdown(f":yellow[⌛ {pending}]")
     st.write("**Pending**")
-st.dataframe(dataDF, use_container_width = True)
+with col4:
+    st.markdown(f":red[❌{rejected}]")
+    st.write("**Rejected**")
+# DAILY SUMMARY
+
+st.divider()
+st.subheader("📅 Daily Summary")
+
+daily_count = today_report()
+
+st.metric("Today's Landslide Reports", daily_count)
+
+
+# DISTRICT-WISE SUMMARY
+
+st.divider()
+st.subheader("🗺️ District-wise Summary")
+
+district_data = get_district_summary()
+
+if district_data:
+    districtDF = pd.DataFrame(
+        list(district_data.items()),
+        columns=["District", "Reports"]
+    )
+
+    st.bar_chart(districtDF.set_index("District"),horizontal=True)
+
+else:
+    st.info("No district information available.")
+
+
+# HIGH SEVERITY REPORTS
+
+st.divider()
+st.subheader("🚨 High-Severity Reports")
+
+high_reports = get_high_severity_reports()
+
+if high_reports:
+    highDF = pd.DataFrame(high_reports)
+    st.dataframe(highDF, use_container_width=True)
+
+else:
+    st.success("No high-severity reports found.")
+
+
+# ALL REPORTS
+
+st.divider()
+st.subheader("📋 All Landslide Reports")
+
+st.dataframe(dataDF, use_container_width=True)
