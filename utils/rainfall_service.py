@@ -1,0 +1,236 @@
+from datetime import date, timedelta
+
+import pandas as pd
+import requests
+
+
+ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
+FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+
+
+def fetch_historical_rainfall(
+    latitude: float,
+    longitude: float,
+    start_date: str,
+    end_date: str,
+) -> pd.DataFrame:
+    """
+    Fetch daily historical rainfall for a location from Open-Meteo Archive API.
+
+    Rainfall is returned in millimetres (mm).
+    """
+    params = {
+        "latitude": float(latitude),
+        "longitude": float(longitude),
+        "start_date": str(start_date),
+        "end_date": str(end_date),
+        "daily": "rain_sum",
+        "timezone": "Asia/Kathmandu",
+    }
+
+    try:
+        response = requests.get(ARCHIVE_URL, params=params, timeout=30)
+        response.raise_for_status()
+        data = response.json()
+
+        if "daily" not in data or "time" not in data["daily"]:
+            raise ValueError("Rainfall data not found in API response.")
+
+        rainfall_df = pd.DataFrame(
+            {
+                "date": data["daily"]["time"],
+                "rainfall_mm": data["daily"]["rain_sum"],
+            }
+        )
+        rainfall_df["date"] = pd.to_datetime(rainfall_df["date"])
+        rainfall_df["rainfall_mm"] = (
+            pd.to_numeric(pd.Series(data["daily"]["rain_sum"]), errors="coerce").fillna(0.0)
+        )
+        return rainfall_df.sort_values("date").reset_index(drop=True)
+
+    except requests.exceptions.RequestException as e:
+        raise RuntimeError(f"Could not fetch rainfall data: {e}") from e
+    except (KeyError, ValueError, TypeError) as e:
+        raise RuntimeError(f"Invalid rainfall response: {e}") from e
+
+
+def fetch_recent_rainfall(
+    latitude: float,
+    longitude: float,
+    past_days: int = 14,
+    forecast_days: int = 3,
+) -> dict:
+    """
+    Fetch recent observed (past_days) and short-term forecast daily rainfall
+    using the Open-Meteo Forecast API.
+    """
+    params = {
+        "latitude": float(latitude),
+        "longitude": float(longitude),
+        "daily": "rain_sum",
+        "past_days": int(past_days),
+        "forecast_days": int(forecast_days),
+        "timezone": "Asia/Kathmandu",
+    }
+
+    try:
+        response = requests.get(FORECAST_URL, params=params, timeout=20)
+        response.raise_for_status()
+        data = response.json()
+
+        if "daily" not in data or "time" not in data["daily"]:
+            raise ValueError("Recent rainfall data not found in API response.")
+
+        df = pd.DataFrame(
+            {
+                "date": pd.to_datetime(data["daily"]["time"]),
+                "rainfall_mm": pd.to_numeric(
+                    pd.Series(data["daily"]["rain_sum"]), errors="coerce"
+                ).fillna(0.0),
+            }
+        ).sort_values("date").reset_index(drop=True)
+
+        today_ts = pd.Timestamp(date.today())
+        df["is_forecast"] = df["date"] > today_ts
+
+        observed = df[~df["is_forecast"]]
+        forecast = df[df["is_forecast"]]
+
+        if observed.empty:
+            observed = df.iloc[:max(1, len(df) - forecast_days)]
+            forecast = df.iloc[len(observed):]
+
+        today_rain = float(observed.iloc[-1]["rainfall_mm"]) if not observed.empty else 0.0
+        rain_7d = float(observed.tail(7)["rainfall_mm"].sum()) if not observed.empty else 0.0
+        rain_14d = float(observed.tail(14)["rainfall_mm"].sum()) if not observed.empty else 0.0
+        max_14d = float(observed.tail(14)["rainfall_mm"].max()) if not observed.empty else 0.0
+        forecast_next_24h = float(forecast.iloc[0]["rainfall_mm"]) if not forecast.empty else 0.0
+        forecast_3d = float(forecast["rainfall_mm"].sum()) if not forecast.empty else 0.0
+
+        return {
+            "daily_df": df,
+            "today_rain_mm": round(today_rain, 1),
+            "rain_7d_mm": round(rain_7d, 1),
+            "rain_14d_mm": round(rain_14d, 1),
+            "max_daily_14d_mm": round(max_14d, 1),
+            "forecast_next_24h_mm": round(forecast_next_24h, 1),
+            "forecast_3d_mm": round(forecast_3d, 1),
+            "source": "Open-Meteo Live",
+        }
+
+    except requests.exceptions.RequestException as e:
+        raise RuntimeError(f"Could not fetch live rainfall data: {e}") from e
+    except (KeyError, ValueError, TypeError) as e:
+        raise RuntimeError(f"Invalid live rainfall response: {e}") from e
+
+
+def fetch_incident_window_rainfall(
+    latitude: float,
+    longitude: float,
+    incident_date: str,
+    window_before: int = 7,
+    window_after: int = 1,
+) -> dict:
+    """
+    Fetch daily rainfall around a specific landslide incident date to inspect
+    antecedent rainfall buildup prior to the event.
+    """
+    dt = pd.to_datetime(incident_date).date()
+    start_dt = dt - timedelta(days=int(window_before))
+    end_dt = min(date.today(), dt + timedelta(days=int(window_after)))
+
+    df = fetch_historical_rainfall(
+        latitude=latitude,
+        longitude=longitude,
+        start_date=start_dt.isoformat(),
+        end_date=end_dt.isoformat(),
+    )
+
+    pre_mask = df["date"].dt.date < dt
+    day_mask = df["date"].dt.date == dt
+
+    event_day_mm = float(df.loc[day_mask, "rainfall_mm"].sum())
+    antecedent_7d_mm = float(df.loc[pre_mask, "rainfall_mm"].sum())
+    peak_window_mm = float(df["rainfall_mm"].max()) if not df.empty else 0.0
+
+    return {
+        "daily_df": df,
+        "incident_date": dt.isoformat(),
+        "event_day_mm": round(event_day_mm, 1),
+        "antecedent_7d_mm": round(antecedent_7d_mm, 1),
+        "total_window_mm": round(event_day_mm + antecedent_7d_mm, 1),
+        "peak_window_mm": round(peak_window_mm, 1),
+    }
+
+
+def summarize_historical_trends(rainfall_df: pd.DataFrame) -> dict:
+    """Compute monthly, annual, rolling 7-day, and monsoon statistics from daily rainfall."""
+    if rainfall_df.empty:
+        return {
+            "daily_df": rainfall_df.copy(),
+            "monthly_df": pd.DataFrame(),
+            "yearly_df": pd.DataFrame(),
+            "total_mm": 0.0,
+            "mean_daily_mm": 0.0,
+            "wet_days": 0,
+            "heavy_rain_days": 0,
+            "max_day_mm": 0.0,
+            "max_day_date": None,
+            "monsoon_mm": 0.0,
+            "monsoon_pct": 0.0,
+        }
+
+    df = rainfall_df.sort_values("date").copy()
+    df["rolling_7d_mm"] = df["rainfall_mm"].rolling(window=7, min_periods=1).sum()
+    df["year"] = df["date"].dt.year
+    df["month_num"] = df["date"].dt.month
+
+    month_names = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ]
+    monthly = (
+        df.groupby("month_num")
+        .agg(
+            rainfall_mm=("rainfall_mm", "sum"),
+            wet_days=("rainfall_mm", lambda s: int((s >= 1.0).sum())),
+            max_day_mm=("rainfall_mm", "max"),
+        )
+        .reindex(range(1, 13), fill_value=0.0)
+        .reset_index()
+    )
+    monthly["month"] = [month_names[m - 1] for m in monthly["month_num"]]
+    monthly["is_monsoon"] = monthly["month_num"].isin([6, 7, 8, 9])
+
+    yearly = (
+        df.groupby("year")
+        .agg(
+            total_rainfall_mm=("rainfall_mm", "sum"),
+            wet_days=("rainfall_mm", lambda s: int((s >= 1.0).sum())),
+            heavy_days=("rainfall_mm", lambda s: int((s >= 30.0).sum())),
+            max_day_mm=("rainfall_mm", "max"),
+        )
+        .reset_index()
+    )
+
+    total_mm = float(df["rainfall_mm"].sum())
+    monsoon_mm = float(df.loc[df["month_num"].isin([6, 7, 8, 9]), "rainfall_mm"].sum())
+    monsoon_pct = round((monsoon_mm / total_mm) * 100.0, 1) if total_mm > 0 else 0.0
+
+    max_idx = df["rainfall_mm"].idxmax()
+    max_day_mm = float(df.loc[max_idx, "rainfall_mm"])
+    max_day_date = df.loc[max_idx, "date"].strftime("%Y-%m-%d")
+
+    return {
+        "daily_df": df,
+        "monthly_df": monthly,
+        "yearly_df": yearly,
+        "total_mm": round(total_mm, 1),
+        "mean_daily_mm": round(float(df["rainfall_mm"].mean()), 2),
+        "wet_days": int((df["rainfall_mm"] >= 1.0).sum()),
+        "heavy_rain_days": int((df["rainfall_mm"] >= 30.0).sum()),
+        "max_day_mm": round(max_day_mm, 1),
+        "max_day_date": max_day_date,
+        "monsoon_mm": round(monsoon_mm, 1),
+        "monsoon_pct": monsoon_pct,
+    }

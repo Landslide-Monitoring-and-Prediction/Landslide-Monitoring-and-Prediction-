@@ -1,7 +1,15 @@
 geopy
 pandas
 scikit-learn
-openpyxxl
+openpyxl
 geopandas
 shapely
+streamlit
 streamlit-geolocation
+streamlit-folium
+folium
+shap
+matplotlib
+scipy
+requests
+Pyrebase4

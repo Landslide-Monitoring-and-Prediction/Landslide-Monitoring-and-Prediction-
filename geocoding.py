@@ -9,6 +9,3 @@ def get_coordinate(village,district):
         return None
     except Exception:
         return None
-import sys
-print(sys.executable)
-print("Nominatim imported successfully")

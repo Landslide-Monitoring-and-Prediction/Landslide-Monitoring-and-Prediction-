@@ -36,16 +36,18 @@ st.markdown("""
 </div>
 """, unsafe_allow_html = True)
 data = read_data()
-dataDF = pd.DataFrame.from_dict(data, orient = "index")
-dataDF = dataDF.reset_index(drop=True)
-if not dataDF.empty:
-
-    total = len(dataDF)
-    verified = (dataDF["status"] == "Verified").sum()
-    pending = (dataDF["status"] == "Pending").sum()
-
+if isinstance(data, dict) and data:
+    clean_records = {k: v for k, v in data.items() if isinstance(v, dict)}
+    dataDF = pd.DataFrame.from_dict(clean_records, orient="index").reset_index(drop=True)
 else:
-    total = 0
+    dataDF = pd.DataFrame()
+
+if not dataDF.empty and "status" in dataDF.columns:
+    total = len(dataDF)
+    verified = int((dataDF["status"] == "Verified").sum())
+    pending = int((dataDF["status"] == "Pending").sum())
+else:
+    total = len(dataDF)
     verified = 0
     pending = 0
 col1,col2,col3 = st.columns(3)

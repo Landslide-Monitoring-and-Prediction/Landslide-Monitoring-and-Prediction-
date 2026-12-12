@@ -9,7 +9,11 @@ from firebase_manager import read_data
 
 def createmap():
     data = read_data()
-    dataDF = pd.DataFrame.from_dict(data, orient="index")
+    if isinstance(data, dict) and data:
+        clean_records = {k: v for k, v in data.items() if isinstance(v, dict)}
+        dataDF = pd.DataFrame.from_dict(clean_records, orient="index")
+    else:
+        dataDF = pd.DataFrame()
 
     mapObject = folium.Map(
         location=[27.7089542, 85.284847],
@@ -86,11 +90,17 @@ def createmap():
     lowCluster = MarkerCluster().add_to(low)
 
     for index in range(len(dataDF)):
-        lat = dataDF.iloc[index]["latitude"]
-        lng = dataDF.iloc[index]["longitude"]
-        status = dataDF.iloc[index]["status"]
-        severity = dataDF.iloc[index]["severity"]
-        loc = dataDF.iloc[index]["location"]
+        row = dataDF.iloc[index]
+        try:
+            lat = float(row.get("latitude"))
+            lng = float(row.get("longitude"))
+        except (TypeError, ValueError):
+            continue
+        if pd.isna(lat) or pd.isna(lng):
+            continue
+        status = row.get("status", "Pending")
+        severity = row.get("severity", "Low")
+        loc = row.get("location", "Unknown")
 
         clr = "red" if severity == "High" else "orange" if severity == "Medium" else "green"
         popup = (f"Address: {loc} <br> Status: {status}")
