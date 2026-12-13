@@ -2,12 +2,13 @@ from datetime import date, timedelta
 
 import pandas as pd
 import requests
-
+import streamlit as st
 
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 
 
+@st.cache_data(ttl=86400, show_spinner=False)
 def fetch_historical_rainfall(
     latitude: float,
     longitude: float,
@@ -44,7 +45,8 @@ def fetch_historical_rainfall(
         )
         rainfall_df["date"] = pd.to_datetime(rainfall_df["date"])
         rainfall_df["rainfall_mm"] = (
-            pd.to_numeric(pd.Series(data["daily"]["rain_sum"]), errors="coerce").fillna(0.0)
+            pd.to_numeric(
+                pd.Series(data["daily"]["rain_sum"]), errors="coerce").fillna(0.0)
         )
         return rainfall_df.sort_values("date").reset_index(drop=True)
 
@@ -100,12 +102,18 @@ def fetch_recent_rainfall(
             observed = df.iloc[:max(1, len(df) - forecast_days)]
             forecast = df.iloc[len(observed):]
 
-        today_rain = float(observed.iloc[-1]["rainfall_mm"]) if not observed.empty else 0.0
-        rain_7d = float(observed.tail(7)["rainfall_mm"].sum()) if not observed.empty else 0.0
-        rain_14d = float(observed.tail(14)["rainfall_mm"].sum()) if not observed.empty else 0.0
-        max_14d = float(observed.tail(14)["rainfall_mm"].max()) if not observed.empty else 0.0
-        forecast_next_24h = float(forecast.iloc[0]["rainfall_mm"]) if not forecast.empty else 0.0
-        forecast_3d = float(forecast["rainfall_mm"].sum()) if not forecast.empty else 0.0
+        today_rain = float(
+            observed.iloc[-1]["rainfall_mm"]) if not observed.empty else 0.0
+        rain_7d = float(observed.tail(
+            7)["rainfall_mm"].sum()) if not observed.empty else 0.0
+        rain_14d = float(observed.tail(
+            14)["rainfall_mm"].sum()) if not observed.empty else 0.0
+        max_14d = float(observed.tail(
+            14)["rainfall_mm"].max()) if not observed.empty else 0.0
+        forecast_next_24h = float(
+            forecast.iloc[0]["rainfall_mm"]) if not forecast.empty else 0.0
+        forecast_3d = float(
+            forecast["rainfall_mm"].sum()) if not forecast.empty else 0.0
 
         return {
             "daily_df": df,
@@ -181,7 +189,8 @@ def summarize_historical_trends(rainfall_df: pd.DataFrame) -> dict:
         }
 
     df = rainfall_df.sort_values("date").copy()
-    df["rolling_7d_mm"] = df["rainfall_mm"].rolling(window=7, min_periods=1).sum()
+    df["rolling_7d_mm"] = df["rainfall_mm"].rolling(
+        window=7, min_periods=1).sum()
     df["year"] = df["date"].dt.year
     df["month_num"] = df["date"].dt.month
 
@@ -214,8 +223,10 @@ def summarize_historical_trends(rainfall_df: pd.DataFrame) -> dict:
     )
 
     total_mm = float(df["rainfall_mm"].sum())
-    monsoon_mm = float(df.loc[df["month_num"].isin([6, 7, 8, 9]), "rainfall_mm"].sum())
-    monsoon_pct = round((monsoon_mm / total_mm) * 100.0, 1) if total_mm > 0 else 0.0
+    monsoon_mm = float(df.loc[df["month_num"].isin(
+        [6, 7, 8, 9]), "rainfall_mm"].sum())
+    monsoon_pct = round((monsoon_mm / total_mm) * 100.0,
+                        1) if total_mm > 0 else 0.0
 
     max_idx = df["rainfall_mm"].idxmax()
     max_day_mm = float(df.loc[max_idx, "rainfall_mm"])
