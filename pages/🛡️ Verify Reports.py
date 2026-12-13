@@ -26,8 +26,8 @@ if st.session_state["admin_user"] is None:
             st.success("Admin login successful!")
             st.rerun()
 
-        except Exception:
-            st.error("Invalid login or unauthorized account.")
+        except Exception as e:
+            st.error(f"Login error: {e}")
 
     st.stop()
 
