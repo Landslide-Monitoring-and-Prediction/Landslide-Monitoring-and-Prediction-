@@ -1,11 +1,12 @@
 
+
 import pyrebase
 
 import os
 import streamlit as st
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv("key.env")
 
 
 def get_secret(name):
@@ -37,6 +38,7 @@ if not firebaseConfig['apiKey']:
 
 firebase = pyrebase.initialize_app(firebaseConfig)
 db = firebase.database()
+auth = firebase.auth()
 
 
 def read_data():
@@ -53,7 +55,21 @@ def create_data(report_id, report):
     db.child("landslides").child(report_id).set(report)
 
 
-def update_status(report_id, status):
+def admin_login(email, password):
+    user = auth.sign_in_with_email_and_password(email, password)
+
+    uid = user["localId"]
+    token = user["idToken"]
+
+    is_admin = db.child("admins").child(uid).get(token).val()
+
+    if is_admin is not True:
+        raise ValueError("You are not authorized as an admin.")
+
+    return user
+
+
+def update_status(report_id, status, token):
     db.child("landslides").child(report_id).update({
         "status": status
-    })
+    }, token)

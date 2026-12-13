@@ -1,5 +1,5 @@
 import streamlit as st
-from firebase_manager import read_data, update_status
+from firebase_manager import read_data, update_status, admin_login
 st.set_page_config(
     page_title="Verify Reports",
     page_icon="🛡️",
@@ -8,6 +8,36 @@ st.set_page_config(
 
 st.title("🛡️ Landslide Report Verification")
 st.caption("Review and verify pending landslide reports.")
+# ADMIN LOGIN
+if "admin_user" not in st.session_state:
+    st.session_state["admin_user"] = None
+
+if st.session_state["admin_user"] is None:
+
+    st.subheader("🔐 Admin Login")
+
+    email = st.text_input("Admin Email")
+    password = st.text_input("Password", type="password")
+
+    if st.button("Login"):
+        try:
+            user = admin_login(email, password)
+            st.session_state["admin_user"] = user
+            st.success("Admin login successful!")
+            st.rerun()
+
+        except Exception as e:
+            st.error(f"Login error: {e}")
+
+    st.stop()
+
+# LOGGED-IN ADMIN
+st.success("Authenticated administrator")
+
+if st.button("Logout"):
+    st.session_state["admin_user"] = None
+    st.rerun()
+    
 data = read_data()
 
 if data:
@@ -39,7 +69,7 @@ else:
                 "✅ Approve",
                 key=f"approve_{report.get('id')}"
             ):
-                update_status(report["id"], "Verified")
+                update_status(report["id"], "Verified", st.session_state["admin_user"]["idToken"])
                 st.success("Report verified!")
                 st.rerun()
 
@@ -48,6 +78,6 @@ else:
                 "❌ Reject",
                 key=f"reject_{report.get('id')}"
             ):
-                update_status(report["id"], "Rejected")
+                update_status(report["id"], "Rejected" , st.session_state["admin_user"]["idToken"])
                 st.warning("Report rejected.")
                 st.rerun()
