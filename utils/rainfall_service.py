@@ -1,5 +1,6 @@
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 from email.utils import parsedate_to_datetime
 import time
 
@@ -7,13 +8,39 @@ import pandas as pd
 import requests
 import streamlit as st
 
+
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 NASA_URL = "https://power.larc.nasa.gov/api/temporal/daily/point"
 
+NEPAL_TZ = ZoneInfo("Asia/Kathmandu")
+
+
+def nepal_today():
+    return datetime.now(NEPAL_TZ).date()
+
+
+def validate_rainfall(df):
+    """Reject missing or invalid rainfall instead of treating it as zero."""
+
+    if df.empty:
+        raise ValueError("No rainfall data was returned.")
+
+    df["rainfall_mm"] = pd.to_numeric(
+        df["rainfall_mm"], errors="coerce"
+    )
+
+    if df["rainfall_mm"].isna().any():
+        raise ValueError("Rainfall data contains missing or invalid values.")
+
+    if (df["rainfall_mm"] < 0).any():
+        raise ValueError("Rainfall data contains negative values.")
+
+    return df
+
 
 def make_api_request(url, params, timeout=30):
-    """Request Open-Meteo data with limited retries for rate limits."""
+    """Request data with limited retries for rate limits."""
 
     for attempt in range(3):
         response = requests.get(url, params=params, timeout=timeout)
@@ -40,7 +67,7 @@ def make_api_request(url, params, timeout=30):
 
 
 def fetch_nasa_power_rainfall(latitude, longitude, start_date, end_date):
-    """Fallback: fetch daily precipitation from NASA POWER."""
+    """Fetch daily precipitation from NASA POWER."""
 
     params = {
         "parameters": "PRECTOTCORR",
@@ -64,13 +91,17 @@ def fetch_nasa_power_rainfall(latitude, longitude, start_date, end_date):
         raise ValueError("NASA POWER returned no precipitation data.")
 
     df = pd.DataFrame({
-        "date": pd.to_datetime(list(rainfall_values.keys()), format="%Y%m%d"),
+        "date": pd.to_datetime(
+            list(rainfall_values.keys()), format="%Y%m%d"
+        ),
         "rainfall_mm": list(rainfall_values.values()),
     })
 
     df["rainfall_mm"] = pd.to_numeric(
         df["rainfall_mm"], errors="coerce"
-    ).replace(-999, float("nan")).fillna(0.0)
+    ).replace(-999, float("nan"))
+
+    df = validate_rainfall(df)
 
     return df.sort_values("date").reset_index(drop=True)
 
@@ -82,7 +113,7 @@ def fetch_historical_rainfall(
     start_date: str,
     end_date: str,
 ) -> pd.DataFrame:
-    """Fetch historical rainfall, with NASA POWER as a backup."""
+    """Fetch historical rainfall, with NASA POWER as backup."""
 
     params = {
         "latitude": float(latitude),
@@ -101,21 +132,27 @@ def fetch_historical_rainfall(
             raise ValueError("Rainfall data not found in Open-Meteo response.")
 
         df = pd.DataFrame({
-            "date": data["daily"]["time"],
+            "date": pd.to_datetime(data["daily"]["time"]),
             "rainfall_mm": data["daily"]["rain_sum"],
         })
 
-        df["date"] = pd.to_datetime(df["date"])
         df["rainfall_mm"] = pd.to_numeric(
             df["rainfall_mm"], errors="coerce"
-        ).fillna(0.0)
+        )
 
+        df = validate_rainfall(df)
         df = df.sort_values("date").reset_index(drop=True)
         df.attrs["source"] = "Open-Meteo"
 
         return df
 
-    except (requests.exceptions.RequestException, ValueError, KeyError, TypeError) as open_meteo_error:
+    except (
+        requests.exceptions.RequestException,
+        ValueError,
+        KeyError,
+        TypeError,
+    ) as open_meteo_error:
+
         try:
             df = fetch_nasa_power_rainfall(
                 latitude, longitude, start_date, end_date
@@ -123,10 +160,17 @@ def fetch_historical_rainfall(
             df.attrs["source"] = "NASA POWER fallback"
             return df
 
-        except (requests.exceptions.RequestException, ValueError, KeyError, TypeError) as nasa_error:
+        except (
+            requests.exceptions.RequestException,
+            ValueError,
+            KeyError,
+            TypeError,
+        ) as nasa_error:
+
             raise RuntimeError(
                 "Open-Meteo failed and NASA POWER fallback also failed. "
-                f"Open-Meteo: {open_meteo_error}. NASA POWER: {nasa_error}"
+                f"Open-Meteo: {open_meteo_error}. "
+                f"NASA POWER: {nasa_error}"
             ) from nasa_error
 
 
@@ -137,7 +181,7 @@ def fetch_recent_rainfall(
     past_days: int = 14,
     forecast_days: int = 3,
 ) -> dict:
-    """Fetch recent observed and forecast daily rainfall."""
+    """Fetch recent observed and forecast rainfall."""
 
     params = {
         "latitude": float(latitude),
@@ -158,36 +202,46 @@ def fetch_recent_rainfall(
         df = pd.DataFrame({
             "date": pd.to_datetime(data["daily"]["time"]),
             "rainfall_mm": pd.to_numeric(
-                pd.Series(data["daily"]["rain_sum"]), errors="coerce"
-            ).fillna(0.0),
-        }).sort_values("date").reset_index(drop=True)
+                pd.Series(data["daily"]["rain_sum"]),
+                errors="coerce",
+            ),
+        })
 
-        today_ts = pd.Timestamp(date.today())
+        df = validate_rainfall(df)
+        df = df.sort_values("date").reset_index(drop=True)
+
+        today_ts = pd.Timestamp(nepal_today())
         df["is_forecast"] = df["date"] > today_ts
 
         observed = df[~df["is_forecast"]]
         forecast = df[df["is_forecast"]]
 
         if observed.empty:
-            observed = df.iloc[:max(1, len(df) - forecast_days)]
-            forecast = df.iloc[len(observed):]
+            raise ValueError("No observed rainfall data is available.")
 
-        today_rain = float(
-            observed.iloc[-1]["rainfall_mm"]) if not observed.empty else 0.0
-        rain_7d = float(observed.tail(
-            7)["rainfall_mm"].sum()) if not observed.empty else 0.0
-        rain_14d = float(observed.tail(
-            14)["rainfall_mm"].sum()) if not observed.empty else 0.0
-        max_14d = float(observed.tail(
-            14)["rainfall_mm"].max()) if not observed.empty else 0.0
-        forecast_next_24h = float(
-            forecast.iloc[0]["rainfall_mm"]) if not forecast.empty else 0.0
-        forecast_3d = float(
-            forecast["rainfall_mm"].sum()) if not forecast.empty else 0.0
+        if forecast.empty:
+            raise ValueError("No forecast rainfall data is available.")
+
+        today_rows = observed[observed["date"] == today_ts]
+
+        today_rain = (
+            float(today_rows.iloc[-1]["rainfall_mm"])
+            if not today_rows.empty
+            else None
+        )
+
+        rain_7d = float(observed.tail(7)["rainfall_mm"].sum())
+        rain_14d = float(observed.tail(14)["rainfall_mm"].sum())
+        max_14d = float(observed.tail(14)["rainfall_mm"].max())
+
+        forecast_next_24h = float(forecast.iloc[0]["rainfall_mm"])
+        forecast_3d = float(forecast.head(3)["rainfall_mm"].sum())
 
         return {
             "daily_df": df,
-            "today_rain_mm": round(today_rain, 1),
+            "today_rain_mm": (
+                round(today_rain, 1) if today_rain is not None else None
+            ),
             "rain_7d_mm": round(rain_7d, 1),
             "rain_14d_mm": round(rain_14d, 1),
             "max_daily_14d_mm": round(max_14d, 1),
@@ -197,9 +251,14 @@ def fetch_recent_rainfall(
         }
 
     except requests.exceptions.RequestException as e:
-        raise RuntimeError(f"Could not fetch live rainfall data: {e}") from e
+        raise RuntimeError(
+            f"Could not fetch live rainfall data: {e}"
+        ) from e
+
     except (KeyError, ValueError, TypeError) as e:
-        raise RuntimeError(f"Invalid live rainfall response: {e}") from e
+        raise RuntimeError(
+            f"Invalid live rainfall response: {e}"
+        ) from e
 
 
 def fetch_incident_window_rainfall(
@@ -213,7 +272,13 @@ def fetch_incident_window_rainfall(
 
     dt = pd.to_datetime(incident_date).date()
     start_dt = dt - timedelta(days=int(window_before))
-    end_dt = min(date.today(), dt + timedelta(days=int(window_after)))
+    end_dt = min(
+        nepal_today(),
+        dt + timedelta(days=int(window_after)),
+    )
+
+    if start_dt > nepal_today():
+        raise ValueError("Incident date is in the future.")
 
     df = fetch_historical_rainfall(
         latitude=latitude,
@@ -227,20 +292,22 @@ def fetch_incident_window_rainfall(
 
     event_day_mm = float(df.loc[day_mask, "rainfall_mm"].sum())
     antecedent_7d_mm = float(df.loc[pre_mask, "rainfall_mm"].sum())
-    peak_window_mm = float(df["rainfall_mm"].max()) if not df.empty else 0.0
+    peak_window_mm = float(df["rainfall_mm"].max())
 
     return {
         "daily_df": df,
         "incident_date": dt.isoformat(),
         "event_day_mm": round(event_day_mm, 1),
         "antecedent_7d_mm": round(antecedent_7d_mm, 1),
-        "total_window_mm": round(event_day_mm + antecedent_7d_mm, 1),
+        "total_window_mm": round(
+            event_day_mm + antecedent_7d_mm, 1
+        ),
         "peak_window_mm": round(peak_window_mm, 1),
     }
 
 
 def summarize_historical_trends(rainfall_df: pd.DataFrame) -> dict:
-    """Compute monthly, annual, rolling 7-day, and monsoon statistics."""
+    """Compute monthly, annual, rolling, and monsoon statistics."""
 
     if rainfall_df.empty:
         return {
@@ -257,10 +324,20 @@ def summarize_historical_trends(rainfall_df: pd.DataFrame) -> dict:
             "monsoon_pct": 0.0,
         }
 
-    df = rainfall_df.sort_values("date").copy()
+    df = rainfall_df.copy()
+
+    if "date" not in df or "rainfall_mm" not in df:
+        raise ValueError("Rainfall data is missing required columns.")
+
+    df["date"] = pd.to_datetime(df["date"])
+    df = validate_rainfall(df)
+
+    df = df.sort_values("date").reset_index(drop=True)
+
     df["rolling_7d_mm"] = df["rainfall_mm"].rolling(
         window=7, min_periods=1
     ).sum()
+
     df["year"] = df["date"].dt.year
     df["month_num"] = df["date"].dt.month
 
@@ -280,7 +357,9 @@ def summarize_historical_trends(rainfall_df: pd.DataFrame) -> dict:
         .reset_index()
     )
 
-    monthly["month"] = [month_names[m - 1] for m in monthly["month_num"]]
+    monthly["month"] = [
+        month_names[m - 1] for m in monthly["month_num"]
+    ]
     monthly["is_monsoon"] = monthly["month_num"].isin([6, 7, 8, 9])
 
     yearly = (
@@ -295,11 +374,19 @@ def summarize_historical_trends(rainfall_df: pd.DataFrame) -> dict:
     )
 
     total_mm = float(df["rainfall_mm"].sum())
+
     monsoon_mm = float(
-        df.loc[df["month_num"].isin([6, 7, 8, 9]), "rainfall_mm"].sum()
+        df.loc[
+            df["month_num"].isin([6, 7, 8, 9]),
+            "rainfall_mm",
+        ].sum()
     )
-    monsoon_pct = round((monsoon_mm / total_mm) * 100.0,
-                        1) if total_mm > 0 else 0.0
+
+    monsoon_pct = (
+        round((monsoon_mm / total_mm) * 100.0, 1)
+        if total_mm > 0
+        else 0.0
+    )
 
     max_idx = df["rainfall_mm"].idxmax()
     max_day_mm = float(df.loc[max_idx, "rainfall_mm"])

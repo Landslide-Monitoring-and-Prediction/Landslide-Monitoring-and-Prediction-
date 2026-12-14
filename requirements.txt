@@ -1,11 +1,9 @@
-
 streamlit
 pandas
 scikit-learn==1.9.1
 openpyxl
 geopandas
 shapely
-
 streamlit-geolocation
 streamlit-folium
 folium
@@ -18,5 +16,3 @@ geopy
 python-dotenv
 google-genai
 rapidfuzz
-scikit-learn
-openpyxl

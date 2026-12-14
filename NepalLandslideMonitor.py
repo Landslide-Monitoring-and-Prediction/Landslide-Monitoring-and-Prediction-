@@ -1,5 +1,7 @@
+
 import base64
 from pathlib import Path
+
 import streamlit as st
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -13,34 +15,39 @@ st.set_page_config(
 
 def show_home_page():
     image_path = BASE_DIR / "assets" / "Nepp.png"
-    with open(image_path, "rb") as f:
-        encoded_image = base64.b64encode(f.read()).decode()
 
-    st.markdown(
-        f"""
-        <style>
+    if image_path.exists():
+        with open(image_path, "rb") as image_file:
+            encoded_image = base64.b64encode(
+                image_file.read()
+            ).decode("utf-8")
 
-        /* Background across the entire main page */
-        [data-testid="stAppViewContainer"] {{
+        background_style = f"""
             background:
                 linear-gradient(
                     rgba(8, 20, 22, 0.42),
                     rgba(8, 20, 22, 0.58)
                 ),
-                url("data:image/jpeg;base64,{encoded_image}");
+                url("data:image/png;base64,{encoded_image}");
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+            background-attachment: fixed;
+        """
+    else:
+        background_style = "background-color: #172321;"
 
-            background-size: cover !important;
-            background-position: center center !important;
-            background-repeat: no-repeat !important;
-            background-attachment: fixed !important;
+    st.markdown(
+        f"""
+        <style>
+        [data-testid="stAppViewContainer"] {{
+            {background_style}
         }}
 
-        /* Keep the existing sidebar appearance */
         [data-testid="stSidebar"] {{
             background-color: #172321;
         }}
 
-        /* Transparent main content */
         [data-testid="stMain"] {{
             background: transparent !important;
         }}
@@ -50,7 +57,6 @@ def show_home_page():
             padding-bottom: 2rem;
         }}
 
-        /* Hero */
         .hero {{
             padding: 35px 10px 55px 10px;
             color: white;
@@ -76,7 +82,6 @@ def show_home_page():
             max-width: 720px;
         }}
 
-        /* Section heading */
         .section-title {{
             color: white;
             font-size: 27px;
@@ -84,7 +89,6 @@ def show_home_page():
             margin-bottom: 20px;
         }}
 
-        /* Feature cards */
         .feature {{
             background: rgba(15, 36, 33, 0.88);
             border: 1px solid rgba(166, 237, 198, 0.4);
@@ -108,7 +112,6 @@ def show_home_page():
             color: white;
             font-size: 13px;
         }}
-
         </style>
         """,
         unsafe_allow_html=True,
@@ -117,11 +120,7 @@ def show_home_page():
     st.html("""
     <div class="hero">
         <h1>🌏 LandslideWatch Nepal</h1>
-
-        <p class="tagline">
-            Monitor. Report. Stay Informed.
-        </p>
-
+        <p class="tagline">Monitor. Report. Stay Informed.</p>
         <p class="description">
             Explore historical landslide information, discover reported
             incidents and support better awareness of landslide activity
@@ -130,9 +129,7 @@ def show_home_page():
     </div>
     """)
 
-    st.html("""
-    <div class="section-title">Explore the Platform</div>
-    """)
+    st.html('<div class="section-title">Explore the Platform</div>')
 
     col1, col2, col3 = st.columns(3)
 
@@ -141,8 +138,8 @@ def show_home_page():
         <div class="feature">
             <h3>🛡️ Predict Risk</h3>
             <p>
-            Check today's landslide risk for your village or district using hill steepness,
-            live rainfall, clear safety steps, and prediction confidence.
+                Explore terrain susceptibility and combined risk assessments
+                using terrain information, rainfall and historical records.
             </p>
         </div>
         """)
@@ -152,8 +149,8 @@ def show_home_page():
         <div class="feature">
             <h3>🌧️ Rainfall & Incidents</h3>
             <p>
-            View past rainfall trends across Nepal and see how rainfall levels
-            compare with recorded landslide incidents.
+                View historical rainfall trends and explore their
+                relationship with recorded landslide incidents.
             </p>
         </div>
         """)
@@ -163,8 +160,8 @@ def show_home_page():
         <div class="feature">
             <h3>🗺️ Landslide Map & Reports</h3>
             <p>
-            Explore historical landslide records on Nepal's hexagonal grid,
-            check nearby alerts, and report new incidents.
+                Explore historical landslide records, check reported
+                incidents and submit new reports.
             </p>
         </div>
         """)
@@ -174,8 +171,7 @@ def show_home_page():
     st.html("""
     <div class="section-title">Get Started</div>
     <p style="color:white; font-size:16px;">
-    Choose Dashboard, Landslide Map, Report Incident, Predict Risk,
-    Nearby Landslides, or Rainfall & Incidents from the navigation sidebar.
+        Choose a feature from the navigation sidebar to explore the platform.
     </p>
     """)
 
@@ -183,22 +179,58 @@ def show_home_page():
 
     st.html("""
     <p class="small-note">
-    LandslideWatch Nepal is an informational platform.
-    Historical records and model predictions should not be
-    treated as official emergency warnings.
+        LandslideWatch Nepal is an informational platform.
+        Historical records and model predictions are not official
+        emergency warnings. Always follow local authorities and
+        official safety guidance.
     </p>
     """)
 
 
 pg = st.navigation(
     [
-        st.Page(show_home_page, title="LandslideWatch Nepal", icon="🌏", default=True),
-        st.Page(str(BASE_DIR / "pages" / "🏡 Dashboard.py"), title="Dashboard", icon="🏡"),
-        st.Page(str(BASE_DIR / "pages" / "🗺️ Landslide Map.py"), title="Landslide Map", icon="🗺️"),
-        st.Page(str(BASE_DIR / "pages" / "🚨 Report Incident.py"), title="Report Incident", icon="🚨"),
-        st.Page(str(BASE_DIR / "pages" / "🛡️ Predict Risk.py"), title="Predict Risk", icon="🛡️"),
-        st.Page(str(BASE_DIR / "pages" / "🧭Nearby_Landslides.py"), title="Nearby Landslides", icon="🧭"),
-        st.Page(str(BASE_DIR / "pages" / "🌧️ Rainfall & Incidents.py"), title="Rainfall & Incidents", icon="🌧️"),
+        st.Page(
+            show_home_page,
+            title="LandslideWatch Nepal",
+            icon="🌏",
+            default=True,
+        ),
+        st.Page(
+            str(BASE_DIR / "pages" / "🏡 Dashboard.py"),
+            title="Dashboard",
+            icon="🏡",
+        ),
+        st.Page(
+            str(BASE_DIR / "pages" / "🗺️ Landslide Map.py"),
+            title="Landslide Map",
+            icon="🗺️",
+        ),
+        st.Page(
+            str(BASE_DIR / "pages" / "🚨 Report Incident.py"),
+            title="Report Incident",
+            icon="🚨",
+        ),
+        st.Page(
+            str(BASE_DIR / "pages" / "🛡️ Verify Reports.py"),
+            title="Verify Reports",
+            icon="🛡️",
+        ),
+        st.Page(
+            str(BASE_DIR / "pages" / "🛡️ Predict Risk.py"),
+            title="Predict Risk",
+            icon="🛡️",
+        ),
+        st.Page(
+            str(BASE_DIR / "pages" / "🧭Nearby_Landslides.py"),
+            title="Nearby Landslides",
+            icon="🧭",
+        ),
+        st.Page(
+            str(BASE_DIR / "pages" / "🌧️ Rainfall & Incidents.py"),
+            title="Rainfall & Incidents",
+            icon="🌧️",
+        ),
     ]
 )
+
 pg.run()
