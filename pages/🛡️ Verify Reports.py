@@ -43,7 +43,7 @@ data = read_data()
 if data:
     pending_reports = [
         report for report in data.values()
-        if report.get("status") == "Pending"
+        if isinstance(report, dict) and report.get("status") == "Pending"
     ]
 else:
     pending_reports = []

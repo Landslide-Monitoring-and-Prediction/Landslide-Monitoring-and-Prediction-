@@ -1,25 +1,25 @@
-from datetime import date
-from pathlib import Path
-import sys
-
-ROOT_DIR = Path(__file__).resolve().parent.parent
-if str(ROOT_DIR) not in sys.path:
-    sys.path.insert(0, str(ROOT_DIR))
-
-import pandas as pd
-import streamlit as st
-
+from utils.rainfall_service import fetch_historical_rainfall
+from utils.rainfall_incident_analysis import (
+    render_historical_rainfall_trends,
+    render_rainfall_incident_comparison,
+)
 from utils.geo_lookup import (
     DISTRICTS_77,
     load_nepal_grid_and_db,
     match_hexagon_tile,
     resolve_place_coordinates,
 )
-from utils.rainfall_incident_analysis import (
-    render_historical_rainfall_trends,
-    render_rainfall_incident_comparison,
-)
-from utils.rainfall_service import fetch_historical_rainfall
+import streamlit as st
+import pandas as pd
+from datetime import date
+from pathlib import Path
+import sys
+
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
 
 st.set_page_config(
     page_title="Rainfall & Landslide Analysis",
@@ -73,20 +73,23 @@ with tab_trends:
     current_year = date.today().year
     years = list(range(2015, current_year + 1))
     with c3:
-        start_year = st.selectbox("From Year", years, index=max(0, len(years) - 3))
+        start_year = st.selectbox(
+            "From Year", years, index=max(0, len(years) - 3))
     with c4:
         end_year = st.selectbox("To Year", years, index=max(0, len(years) - 2))
 
     if start_year > end_year:
         st.error("'From Year' must be less than or equal to 'To Year'.")
     else:
-        lat, lon, loc_label, warn_msg = resolve_place_coordinates(selected_district, custom_place)
+        lat, lon, loc_label, warn_msg = resolve_place_coordinates(
+            selected_district, custom_place)
         if warn_msg:
             st.warning(warn_msg)
 
         start_str = f"{start_year}-01-01"
         end_str = (
-            date.today().isoformat() if end_year >= current_year else f"{end_year}-12-31"
+            date.today().isoformat(
+            ) if end_year >= current_year else f"{end_year}-12-31"
         )
 
         df_db, grid = get_grid_and_db()
@@ -103,7 +106,8 @@ with tab_trends:
             render_historical_rainfall_trends(
                 rainfall_df=rain_df,
                 location_label=f"{loc_label} ({start_year}–{end_year})",
-                tile_mean_annual_mm=tile_mean_rain if not pd.isna(tile_mean_rain) else None,
+                tile_mean_annual_mm=tile_mean_rain if not pd.isna(
+                    tile_mean_rain) else None,
             )
         except Exception as exc:
             st.error(f"Could not load rainfall records right now: {exc}")
