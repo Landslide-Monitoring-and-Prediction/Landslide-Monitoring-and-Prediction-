@@ -120,5 +120,5 @@ st.dataframe(
         "rainfall_mm": "Total Rainfall (mm)"
     }),
     hide_index=True,
-    use_container_width=True
+    width="stretch"
 )

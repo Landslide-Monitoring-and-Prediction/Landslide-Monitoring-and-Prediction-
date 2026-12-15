@@ -1,7 +1,7 @@
 
 from google import genai
 from dotenv import load_dotenv
-from datetime import date, timedelta
+from datetime import date, timedelta, datetime
 import os
 import json
 import streamlit as st
@@ -149,6 +149,7 @@ def validate_report(data):
     return error
 
 
+
 def convert_date(value):
     value = str(value or "").strip().lower()
 
@@ -158,13 +159,20 @@ def convert_date(value):
     elif value == "yesterday":
         return (date.today() - timedelta(days=1)).isoformat()
 
-    else:
+    formats = [
+        "%Y-%m-%d",       # 2014-08-02
+        "%Y/%m/%d",       # 2014/08/02
+        "%B %d, %Y",      # August 2, 2014
+        "%b %d, %Y",      # Aug 2, 2014
+        "%d %B %Y",       # 2 August 2014
+        "%d %b %Y"        # 2 Aug 2014
+    ]
+
+    for fmt in formats:
         try:
-            return date.fromisoformat(value).isoformat()
-
+            return datetime.strptime(value, fmt).date().isoformat()
         except ValueError:
-            try:
-                return date.fromisoformat(value.replace("/", "-")).isoformat()
+            continue
 
-            except ValueError:
-                return None
+    return None
+

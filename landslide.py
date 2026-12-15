@@ -9,6 +9,11 @@ from firebase_manager import read_data
 
 def createmap():
     data = read_data()
+    for key, item in data.items():
+        if item.get("location") == "Jure":
+            print("JURE RECORD:", item)
+            print("LATITUDE:", item.get("latitude"))
+            print("LONGITUDE:", item.get("longitude"))
     if isinstance(data, dict) and data:
         clean_records = {k: v for k, v in data.items() if isinstance(v, dict)}
         dataDF = pd.DataFrame.from_dict(clean_records, orient="index")

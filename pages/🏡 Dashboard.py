@@ -142,7 +142,7 @@ try:
 
     if high_reports:
         highDF = pd.DataFrame(high_reports)
-        st.dataframe(highDF, use_container_width=True)
+        st.dataframe(highDF, width="stretch")
     else:
         st.success("No high-severity reports found.")
 
@@ -154,6 +154,6 @@ st.divider()
 st.subheader("📋 All Landslide Reports")
 
 if not dataDF.empty:
-    st.dataframe(dataDF, use_container_width=True)
+    st.dataframe(dataDF, width="stretch")
 else:
     st.info("No landslide reports available.")
