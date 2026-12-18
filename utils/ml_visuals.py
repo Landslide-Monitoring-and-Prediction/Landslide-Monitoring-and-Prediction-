@@ -365,7 +365,14 @@ def _build_risk_gauge_card_html(
     safe_headline = escape(str(headline))
     safe_nepali_line = escape(str(nepali_line))
 
-    return f"""
+    nepali_html = (
+        f'<div style="font-size: 16px; font-weight: 600; margin-top: 4px;">'
+        f'{safe_nepali_line}</div>'
+        if safe_nepali_line.strip()
+        else ""
+    )
+
+    html = f"""
     <div style="
         max-width: 720px;
         margin: 12px auto 22px auto;
@@ -406,15 +413,13 @@ def _build_risk_gauge_card_html(
         ">
             {safe_headline}
         </div>
-        <div style="
-            font-size: 16px;
-            font-weight: 600;
-            margin-top: 4px;
-        ">
-            {safe_nepali_line}
-        </div>
+        {nepali_html}
     </div>
     """
+
+    return "\n".join(
+        line.strip() for line in html.splitlines() if line.strip()
+    )
 
 
 def display_combined_risk_assessment(
